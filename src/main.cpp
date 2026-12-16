@@ -5,12 +5,12 @@ class Window : public QWidget {
   QSpinBox *length,*workers;
   QCheckBox *lower,*upper,*numbers,*symbols;
   QLineEdit *digest;
-  QPushButton *start,*stop;
+  QPushButton *start,*stop,*copyBtn;
   QLabel *status,*info,*answer;
   QProgressBar *bar;
   QProcess process;
   QByteArray pending;
-  QString root, chars, alg, target;
+  QString root, chars, alg, target, foundPassword;
   double total=1;
   bool bench=false, cancelled=false;
   qint64 stoppingPid=0;
@@ -55,6 +55,7 @@ public:
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto *content=new QWidget;
     content->setObjectName("content");
     auto *ui=new QVBoxLayout(content);
@@ -144,7 +145,20 @@ public:
     bar=new QProgressBar;bar->setRange(0,10000);bar->setValue(0);v->addWidget(bar);
     info=new QLabel("Candidates: —     Speed: —     Estimated remaining: —");
     info->setObjectName("information");info->setWordWrap(true);v->addWidget(info);
-    answer=new QLabel("Password: —");answer->setObjectName("answer");v->addWidget(answer);
+    auto *resultRow=new QWidget;resultRow->setObjectName("resultPanel");
+    auto *rr=new QHBoxLayout(resultRow);rr->setContentsMargins(18,14,14,14);rr->setSpacing(12);
+    answer=new QLabel("Password: —");answer->setObjectName("answer");
+    answer->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    copyBtn=new QPushButton("Copy");copyBtn->setObjectName("secondary");
+    copyBtn->setCursor(Qt::PointingHandCursor);copyBtn->setMinimumHeight(38);copyBtn->setVisible(false);
+    rr->addWidget(answer,1);rr->addWidget(copyBtn);
+    v->addWidget(resultRow);
+    connect(copyBtn,&QPushButton::clicked,this,[this]{
+       if(foundPassword.isEmpty())return;
+       QApplication::clipboard()->setText(foundPassword);
+       copyBtn->setText("Copied");
+       QTimer::singleShot(1200,copyBtn,[this]{copyBtn->setText("Copy");});
+    });
     ui->addStretch();
     scroll->setWidget(content);
     windowLayout->addWidget(scroll);
@@ -169,7 +183,8 @@ public:
        }
        total=std::pow(double(chars.size()),length->value());cancelled=false;
        start->setEnabled(false);stop->setEnabled(true);bar->setValue(0);
-       answer->setText("Password: —");status->setText("Benchmarking...");
+       answer->setText("Password: —");foundPassword.clear();copyBtn->setVisible(false);
+       status->setText("Benchmarking...");
        run(true);
     });
     connect(stop,&QPushButton::clicked,this,[this]{
@@ -214,8 +229,17 @@ public:
               QString::number((total-n)/qMax(1.0,r),'f',1)+" sec");
          }else if(parts[0]=="DONE"&&parts.size()>4){
            if(!cancelled){
-             answer->setText("Password: "+(parts[1].isEmpty()?"Not found":parts[1]));
-             status->setText("Finished.");
+             const double secs=parts[3].toDouble();
+             if(parts[1].isEmpty()){
+               foundPassword.clear();copyBtn->setVisible(false);
+               answer->setText("Password: Not found");
+               status->setText("Finished — no match in this keyspace  ("+QString::number(secs,'f',2)+" s)");
+             }else{
+               foundPassword=parts[1];
+               answer->setText("Password: "+parts[1]);
+               copyBtn->setVisible(true);
+               status->setText("Found in "+QString::number(secs,'f',2)+" s");
+             }
            }
          }else if(parts[0]=="ERROR")status->setText(parts.join(" "));
        }
@@ -246,7 +270,8 @@ public:
        QLabel#subtitle {font-size:10pt;color:#858B97;letter-spacing:1px;}
        QLabel#status {font-size:10pt;color:#ADB9D5;font-weight:600;}
        QLabel#information {font-size:10pt;color:#BFC4CF;}
-       QLabel#answer {font:14pt Consolas;color:#85E3BA;}
+       QLabel#answer {font:14pt Consolas;color:#85E3BA;background:transparent;}
+       QWidget#resultPanel {background:#0E1511;border:1px solid #1E3A2B;border-radius:12px;}
        QGroupBox {background:#101216;border:1px solid #272A32;border-radius:16px;
           margin-top:18px;padding:0;font-weight:700;color:#E9EAF0;}
        QGroupBox::title {subcontrol-origin:margin;left:19px;top:0px;padding:0 10px;
