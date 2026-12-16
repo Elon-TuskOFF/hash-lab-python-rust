@@ -16,21 +16,37 @@ def make_hash(text, algorithm):
     return h.hexdigest()
 
 
+def resolve_hash(algorithm):
+    """Bind the hash constructor ONCE so the hot loop skips the per-candidate
+    `hashlib.new(name)` registry lookup."""
+    direct = getattr(hashlib, algorithm, None)
+    if callable(direct):
+        return direct
+    return lambda data: hashlib.new(algorithm, data)
+
+
 def worker(index, count, chars, length, algorithm, target, stop, progress, result):
     n = len(chars)
     checked = 0
     pending = 0
+    # Resolve the constructor once; compare raw digest bytes (no hexdigest
+    # formatting) against the target decoded once per worker.
+    hasher = resolve_hash(algorithm)
+    target_bytes = bytes.fromhex(target)
+    product = itertools.product
+    stop_is_set = stop.is_set
+    tail_width = length - 1
     # Dividing by first character keeps every candidate unique.
     for first in range(index, n, count):
-        for tail in itertools.product(chars, repeat=length - 1):
-            if stop.is_set():
+        prefix = chars[first]
+        for tail in product(chars, repeat=tail_width):
+            if stop_is_set():
                 progress.put(pending)
                 return
-            candidate = chars[first] + ''.join(tail)
             checked += 1
             pending += 1
-            if make_hash(candidate, algorithm) == target:
-                result.put(candidate)
+            if hasher((prefix + ''.join(tail)).encode('utf-8')).digest() == target_bytes:
+                result.put(prefix + ''.join(tail))
                 stop.set()
                 progress.put(pending)
                 return
